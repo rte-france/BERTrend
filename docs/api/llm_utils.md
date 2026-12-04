@@ -48,8 +48,9 @@ Reads defaults from environment variables: `OPENAI_API_KEY`, `OPENAI_BASE_URL`, 
 Keyword arguments: `model` overrides the client's model; `temperature`, `top_p`,
 `frequency_penalty`, `presence_penalty`, `max_tokens` (or `max_output_tokens` /
 `max_completion_tokens`), `reasoning`, `verbosity`, `metadata`, `store` and `timeout`
-(per model call, in seconds) become the agent's `ModelSettings`; any other argument is
-passed as is to the OpenAI API.
+become the agent's `ModelSettings`; any other argument is passed as is to the OpenAI
+API. `timeout` (seconds) bounds each HTTP request, and the whole model call, retries
+included, to `timeout × (MAX_ATTEMPTS + 1)`.
 
 #### Agent names
 
@@ -71,7 +72,8 @@ run (tracing itself is disabled). Names are defined in the `AgentName` enum:
 | `LOCATION_EXTRACTION`      | `location_extraction`      | Locations mentioned in an article                             | `exploration/geoviz/backend.py`                   |
 
 On failure, `generate()` and `generate_from_history()` return a message starting with
-`OpenAI API fatal error:` (`GENERATION_ERROR_PREFIX`), while `parse()` raises.
+`OpenAI API fatal error:` (`GENERATION_ERROR_PREFIX`), while `parse()` raises, and so does
+the iterator of a streamed generation.
 
 GPT-5-family models are always called with their default temperature.
 
@@ -90,7 +92,7 @@ three ways, highest priority first:
 
 Invalid values log a warning and fall back to the global default. Reasoning effort
 is ignored for non-GPT-5 models. `generate()` accepts a `reasoning_effort` keyword
-argument too, but sets no effort by default.
+argument too, applied to any model (e.g. o-series), but sets no effort by default.
 
 #### Connection management
 
@@ -119,8 +121,10 @@ connection pool**, reused by all its calls.
   - `OPENAI_MAX_KEEPALIVE_CONNECTIONS` — max idle keep-alive connections (default `10`).
   - `OPENAI_KEEPALIVE_EXPIRY` — seconds an idle keep-alive socket is kept before being
     reaped (default `30`).
-- `OPENAI_PARSE_TIMEOUT` — timeout (seconds) of each model call made by `parse()`
+- `OPENAI_PARSE_TIMEOUT` — timeout (seconds) of each HTTP request made by `parse()`
   (default `180`), bounding any single stalled structured-output request.
+- A client used in a process forked after its creation opens its own connection pool
+  there, leaving the parent's connections alone.
 - The synchronous methods cannot be called from code running on the LLM event loop
   itself (e.g. inside an async tool of an agent run by `OpenAI_Client`).
 
@@ -134,8 +138,9 @@ BERTopic representation model generating topic labels through an `OpenAI_Client`
 keeps the prompts and options of BERTopic's `OpenAI` representation in chat mode
 (`prompt` with `[KEYWORDS]` / `[DOCUMENTS]` tags, `nr_docs`, `diversity`,
 `doc_length`, `tokenizer`, `delay_in_seconds`, `generator_kwargs`), which requires a
-synchronous `openai.OpenAI` client. `BERTopicModel` uses it for its OpenAI
-representation step.
+synchronous `openai.OpenAI` client. `exponential_backoff` is ignored (the client retries
+failed requests) and so is `stream`. `BERTopicModel` uses it for its OpenAI
+representation step, with the Chat Completions API like BERTopic.
 
 ```python
 AgentsRepresentation(client: OpenAI_Client, model: str = None, **kwargs)

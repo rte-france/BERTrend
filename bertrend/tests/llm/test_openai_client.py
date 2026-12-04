@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from bertrend.llm_utils.openai_client import (
     DEFAULT_REASONING_EFFORT,
+    MAX_ATTEMPTS,
     PARSE_TIMEOUT,
     AgentName,
     APIType,
@@ -96,10 +97,12 @@ class _FakeAPI:
         self.text = text
         self.status = status
         self.requests: list[dict] = []
+        self.timeouts: list[dict] = []
 
     def __call__(self, request: httpx2.Request) -> httpx2.Response:
         body = json.loads(request.content)
         self.requests.append(body)
+        self.timeouts.append(request.extensions.get("timeout"))
         if self.status != 200:
             return httpx2.Response(
                 self.status, json={"error": {"message": "API Error"}}
@@ -238,6 +241,26 @@ def test_generate_gpt5_omits_temperature(mock_api_key):
     assert "reasoning" not in fake_api.last
 
 
+def test_generate_reasoning_effort_any_model(mock_api_key):
+    """An explicit reasoning_effort is sent for any model (e.g. o-series)."""
+    fake_api = _FakeAPI()
+    client = _client(fake_api, model="o4-mini")
+
+    client.generate("What is the weather today?", reasoning_effort="high")
+
+    assert fake_api.last["reasoning"] == {"effort": "high"}
+
+
+def test_generate_default_temperature_of_call_model(mock_api_key):
+    """The default temperature applies to a non-GPT-5 model chosen per call."""
+    fake_api = _FakeAPI()
+    client = _client(fake_api, model="gpt-5")
+
+    client.generate("What is the weather today?", model="gpt-4o")
+
+    assert fake_api.last["temperature"] == 0.1
+
+
 def test_api_error_handling(mock_api_key):
     """An API error is returned as an error message, not raised"""
     client = _client(_FakeAPI(status=500), model="gpt-4.1-mini")
@@ -258,6 +281,16 @@ def test_generate_with_streaming(mock_api_key):
     assert not isinstance(result, str)
     assert list(result) == ["It", " is", " sunny"]
     assert fake_api.last["stream"] is True
+
+
+def test_generate_streaming_error_is_raised(mock_api_key):
+    """An error during a streamed generation is raised by the iterator."""
+    client = _client(
+        _FakeAPI(status=500), model="gpt-4.1-mini", api_type=APIType.COMPLETIONS
+    )
+
+    with pytest.raises(APIStatusError):
+        list(client.generate("What is the weather today?", stream=True))
 
 
 def test_generate_completions_api(mock_api_key):
@@ -302,19 +335,26 @@ def test_parse_basic_functionality(mock_api_key):
 
 
 def test_parse_sets_bounded_timeout(mock_api_key):
-    """Each structured-output model call is bounded by PARSE_TIMEOUT by default."""
-    client = OpenAI_Client(api_key="test_api_key", model="gpt-4.1-mini")
-    agent = client._build_agent({"timeout": PARSE_TIMEOUT})
-    assert agent.model_settings.timeout == PARSE_TIMEOUT
-    client.close()
-
+    """Each structured-output HTTP request is bounded by PARSE_TIMEOUT by default."""
     fake_api = _parsed_api()
     client = _client(fake_api, model="gpt-4.1-mini")
-    with patch.object(
-        OpenAI_Client, "_build_agent", wraps=client._build_agent
-    ) as build_agent:
-        client.parse("What is the weather today?", response_format=_TestResponseModel)
-    assert build_agent.call_args.args[0]["timeout"] == PARSE_TIMEOUT
+
+    client.parse("What is the weather today?", response_format=_TestResponseModel)
+
+    # Overrides the client's default read timeout (TIMEOUT), too short for
+    # reasoning models.
+    assert fake_api.timeouts[-1]["read"] == PARSE_TIMEOUT
+    assert "timeout" not in fake_api.last
+
+
+def test_timeout_bounds_requests_and_run(mock_api_key):
+    """A timeout bounds each HTTP request, and the run, retries included."""
+    client = OpenAI_Client(api_key="test_api_key", model="gpt-4.1-mini")
+    agent = client._build_agent({"timeout": 30.0})
+    client.close()
+
+    assert agent.model_settings.extra_args == {"timeout": 30.0}
+    assert agent.model_settings.timeout == 30.0 * (MAX_ATTEMPTS + 1)
 
 
 def test_parse_with_system_prompt(mock_api_key):
@@ -508,6 +548,21 @@ def test_concurrent_calls_from_threads(mock_api_key):
         t.join()
 
     assert results == ["This is a mock response"] * 8
+
+
+def test_new_connection_pool_after_fork(mock_api_key):
+    """In a forked process, the client leaves the parent's pool and opens its own."""
+    client = OpenAI_Client(api_key="test_api_key", model="gpt-4.1-mini")
+    parent_async_client = client.async_client
+    client._pid = -1  # as if the client had been created by a parent process
+
+    client.agent_model()
+
+    assert client.async_client is not parent_async_client
+    assert not parent_async_client.is_closed()
+    assert client._pid == os.getpid()
+    client.close()
+    assert client.async_client.is_closed()
 
 
 def test_close_closes_underlying_client(mock_api_key):

@@ -9,6 +9,7 @@ from collections.abc import Mapping
 import pandas as pd
 from bertopic.representation import OpenAI
 from bertopic.representation._utils import truncate_document
+from loguru import logger
 from scipy.sparse import csr_matrix
 from tqdm import tqdm
 
@@ -32,9 +33,16 @@ class AgentsRepresentation(OpenAI):
     """
 
     def __init__(self, client: OpenAI_Client, model: str | None = None, **kwargs):
+        if kwargs.pop("exponential_backoff", False):
+            logger.warning(
+                "exponential_backoff is ignored: OpenAI_Client retries failed requests"
+            )
         super().__init__(
             client=client, model=model or client.model, chat=True, **kwargs
         )
+        # Labels are generated in one piece.
+        if self.generator_kwargs.pop("stream", False):
+            logger.warning("stream is ignored when generating topic labels")
 
     def extract_topics(
         self,

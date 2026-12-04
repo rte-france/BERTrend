@@ -32,7 +32,7 @@ from bertrend.config.parameters import (
     STOPWORDS,
 )
 from bertrend.llm_utils.bertopic_representation import AgentsRepresentation
-from bertrend.llm_utils.openai_client import OpenAI_Client
+from bertrend.llm_utils.openai_client import APIType, OpenAI_Client
 from bertrend.llm_utils.prompts import BERTOPIC_FRENCH_TOPIC_REPRESENTATION_PROMPT
 
 
@@ -182,10 +182,12 @@ class BERTopicModel:
         returns - otherwise every fitted model would leave a pool of sockets
         behind in the (long-running) worker process.
         """
+        # Chat Completions API, as used by BERTopic's OpenAI representation.
         openai_client = OpenAI_Client(
             api_key=LLM_CONFIG["api_key"],
             base_url=LLM_CONFIG["base_url"],
             model=LLM_CONFIG["model"],
+            api_type=APIType.COMPLETIONS,
         )
         try:
             yield AgentsRepresentation(

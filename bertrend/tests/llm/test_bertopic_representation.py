@@ -66,3 +66,10 @@ def test_extract_topics_raises_on_api_error():
 
     with pytest.raises(RuntimeError, match="boom"):
         representation.extract_topics(_topic_model(), None, None, TOPICS)
+
+
+def test_unsupported_options_are_dropped():
+    representation = AgentsRepresentation(
+        _client([]), exponential_backoff=True, generator_kwargs={"stream": True}
+    )
+    assert "stream" not in representation.generator_kwargs

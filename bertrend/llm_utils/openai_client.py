@@ -284,10 +284,21 @@ class OpenAI_Client:
             raise EnvironmentError("OPENAI_API_KEY environment variable not found.")
         self.base_url = (base_url or os.getenv("OPENAI_BASE_URL")) or None
 
-        # A single async client per OpenAI_Client, with a bounded connection pool
-        # and a short keep-alive expiry so idle sockets are reaped rather than
-        # accumulating. Close it with close() (or use the client as a context
-        # manager); it is also closed when the OpenAI_Client is garbage collected.
+        self._init_async_client()
+        self.model = model or os.getenv("OPENAI_DEFAULT_MODEL") or DEFAULT_MODEL
+        # Default temperature of non-GPT-5 models (GPT-5 models use their own).
+        self._temperature = temperature
+        self.temperature = temperature if not test_gpt5_version(self.model) else 1
+        self.api_type = api_type
+
+    def _init_async_client(self) -> None:
+        """Create the AsyncOpenAI client used by all the calls of this client.
+
+        A single async client per OpenAI_Client, with a bounded connection pool
+        and a short keep-alive expiry so idle sockets are reaped rather than
+        accumulating. Close it with close() (or use the client as a context
+        manager); it is also closed when the OpenAI_Client is garbage collected.
+        """
         self.async_client = AsyncOpenAI(
             api_key=self.api_key,
             base_url=self.base_url,
@@ -302,9 +313,7 @@ class OpenAI_Client:
             ),
         )
         self._finalizer = weakref.finalize(self, _close_async_client, self.async_client)
-        self.model = model or os.getenv("OPENAI_DEFAULT_MODEL") or DEFAULT_MODEL
-        self.temperature = temperature if not test_gpt5_version(self.model) else 1
-        self.api_type = api_type
+        self._pid = os.getpid()
 
     def close(self) -> None:
         """Close the underlying HTTP client and release pooled connections."""
@@ -318,6 +327,11 @@ class OpenAI_Client:
 
     def agent_model(self, model: str | None = None) -> Model:
         """Agents SDK model bound to this client's ``AsyncOpenAI`` instance."""
+        if self._pid != os.getpid():
+            # Forked process: the pooled connections belong to the parent (and to
+            # its event loop). Leave them to the parent and start a new pool.
+            self._finalizer.detach()
+            self._init_async_client()
         model = model or self.model
         if self.api_type == APIType.COMPLETIONS:
             return OpenAIChatCompletionsModel(
@@ -350,11 +364,23 @@ class OpenAI_Client:
         if is_gpt5:
             settings.pop("temperature", None)
         else:
-            settings.setdefault("temperature", self.temperature)
+            settings.setdefault("temperature", self._temperature)
 
-        effort = kwargs.pop("reasoning_effort", None) or reasoning_effort
-        if effort and is_gpt5:
+        # An explicit reasoning_effort argument applies to any model (e.g. o-series);
+        # the default effort of parse() only to GPT-5 models.
+        effort = kwargs.pop("reasoning_effort", None)
+        if not effort and is_gpt5:
+            effort = reasoning_effort
+        if effort:
             settings["reasoning"] = {"effort": effort}
+
+        if "timeout" in settings:
+            # The timeout bounds each HTTP request, as with the OpenAI API (the
+            # ModelSettings timeout alone does not reach the HTTP client, whose read
+            # timeout would stay at TIMEOUT). The agent run itself is bounded too,
+            # leaving room for the client's retries.
+            kwargs["timeout"] = settings["timeout"]
+            settings["timeout"] = settings["timeout"] * (MAX_ATTEMPTS + 1)
 
         if kwargs:
             settings["extra_args"] = kwargs
@@ -426,7 +452,8 @@ class OpenAI_Client:
         -------
         str or Iterator[str]
             Model response as text, or an iterator over text deltas if stream=True is passed in kwargs.
-            On error, a string starting with ``GENERATION_ERROR_PREFIX`` is returned.
+            On error, a string starting with ``GENERATION_ERROR_PREFIX`` is returned (when
+            streaming, errors are raised by the iterator).
         """
         stream = kwargs.pop("stream", False)
         agent_name = kwargs.pop("agent_name", None) or AgentName.DEFAULT
@@ -444,7 +471,14 @@ class OpenAI_Client:
             return msg
 
     def _stream(self, agent: Agent, messages: list[dict]) -> Iterator[str]:
-        """Yield the text deltas of a streamed agent run."""
+        """Yield the text deltas of a streamed agent run.
+
+        An error during the run is raised by the iterator.
+        """
+        if _BackgroundLoop.in_loop_thread():
+            raise RuntimeError(
+                "Synchronous OpenAI_Client calls cannot be made from the LLM event loop"
+            )
         deltas: queue.Queue = queue.Queue()
         done = object()
 
@@ -467,11 +501,9 @@ class OpenAI_Client:
         try:
             while (item := deltas.get()) is not done:
                 if isinstance(item, Exception):
-                    msg = f"{GENERATION_ERROR_PREFIX} {item}"
-                    logger.error(f"[{agent.name}] {msg}")
-                    yield msg
-                else:
-                    yield item
+                    logger.error(f"[{agent.name}] {GENERATION_ERROR_PREFIX} {item}")
+                    raise item
+                yield item
         finally:
             # Stop the run if the consumer stops iterating early.
             future.cancel()
