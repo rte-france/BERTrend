@@ -3,7 +3,7 @@
 #  SPDX-License-Identifier: MPL-2.0
 #  This file is part of BERTrend.
 
-from bertrend.llm_utils.openai_client import OpenAI_Client
+from bertrend.llm_utils.openai_client import AgentName, OpenAI_Client
 
 SYSTEM_PROMPT = """\
 Convert the user's monitoring brief into one compact Google News search query.
@@ -28,6 +28,7 @@ def generate_google_news_query(brief: str, language: str) -> str:
         response = client.generate(
             f"Requested language: {language}\nMonitoring brief: {brief}",
             system_prompt=SYSTEM_PROMPT,
+            agent_name=AgentName.FEED_QUERY,
         )
     if not isinstance(response, str) or response.startswith("OpenAI API fatal error:"):
         raise RuntimeError("The LLM did not generate a query.")

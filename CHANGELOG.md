@@ -1,7 +1,30 @@
 ## Unreleased
 
+### Changes
+
+- All LLM calls now go through the OpenAI Agents SDK (`openai-agents` 0.26.2, which
+  requires `openai` 3.x). `OpenAI_Client` keeps its interface (`generate`,
+  `generate_from_history`, `parse`, `close`, context manager) but runs single-turn
+  agents on one process-wide background event loop, with one bounded `AsyncOpenAI`
+  connection pool per client. Clients that are not closed are closed when garbage
+  collected.
+  - `OpenAI_Client.llm_client` (a synchronous `openai.OpenAI`) is replaced by
+    `async_client` (an `openai.AsyncOpenAI`); `agent_model()` returns the Agents SDK
+    model bound to it.
+  - `generate(..., stream=True)` now returns an iterator over the text deltas instead
+    of an `openai.Stream`.
+  - `BERTopicModel` labels topics with the new `AgentsRepresentation` (same prompts as
+    BERTopic's `OpenAI` representation, which needs a synchronous OpenAI client).
+- Each BERTrend LLM task runs an agent with its own name (`AgentName` enum, e.g.
+  `topic_summary` and `signal_analysis` for the two steps of the signal analysis), set
+  with the new `agent_name` argument of `generate()` / `parse()`. The name is shown in
+  the client's logs and used as the trace workflow name, ready for tracing.
+- `fastapi` is upgraded to 0.165 (`openai-agents` requires `starlette` 1.x).
+
 ### Fixes
 
+- `ExtractiveSummarizer` with an LLM failed when no model name was given (it read a
+  `model_name` attribute that `OpenAI_Client` does not have).
 - Scheduled scrape and newsletter jobs no longer break when run in another environment
   than the one that registered them (e.g. jobs registered on the host, run by a worker
   in the Docker container): config paths are stored relative to `BERTREND_BASE_DIR` or

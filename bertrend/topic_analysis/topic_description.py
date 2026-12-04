@@ -8,8 +8,9 @@ from loguru import logger
 
 from bertrend import LLM_CONFIG
 from bertrend.llm_utils.openai_client import (
-    OpenAI_Client,
     REASONING_TASK_TOPIC_DESCRIPTION,
+    AgentName,
+    OpenAI_Client,
     resolve_reasoning_effort,
 )
 from bertrend.topic_analysis.data_structure import TopicDescription
@@ -53,6 +54,7 @@ def get_topic_description(
             reasoning_effort=resolve_reasoning_effort(
                 task=REASONING_TASK_TOPIC_DESCRIPTION, override=reasoning_effort
             ),
+            agent_name=AgentName.TOPIC_DESCRIPTION,
         )
         return answer
     except Exception as e:

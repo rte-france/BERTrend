@@ -22,7 +22,7 @@ from bertrend.llm_utils.newsletter_model import (
     Newsletter,
     Topic,
 )
-from bertrend.llm_utils.openai_client import OpenAI_Client
+from bertrend.llm_utils.openai_client import AgentName, OpenAI_Client
 from bertrend.llm_utils.prompts import (
     USER_GENERATE_TOPIC_LABEL_SUMMARIES,
     USER_SUMMARY_MULTIPLE_DOCS,
@@ -145,6 +145,7 @@ def generate_newsletter(
                         nb_sentences=nb_sentences,
                     ),
                     model=openai_model_name,
+                    agent_name=AgentName.NEWSLETTER_TOPIC_SUMMARY,
                 )
 
             # Improve topic description
@@ -161,6 +162,7 @@ def generate_newsletter(
                         ),
                     ),
                     model=openai_model_name,
+                    agent_name=AgentName.NEWSLETTER_TOPIC_TITLE,
                 ).replace('"', "")
 
                 improved_topic_description_v2 = (
