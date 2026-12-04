@@ -17,6 +17,7 @@ from pydantic import BaseModel
 from bertrend.llm_utils.openai_client import (
     DEFAULT_REASONING_EFFORT,
     PARSE_TIMEOUT,
+    AgentName,
     APIType,
     OpenAI_Client,
 )
@@ -422,6 +423,73 @@ def test_parse_invalid_reasoning_effort_falls_back(mock_api_key):
     )
 
     assert fake_api.last["reasoning"] == {"effort": DEFAULT_REASONING_EFFORT}
+
+
+def test_agent_name_defaults(mock_api_key):
+    """Without agent_name, the agent gets the default name."""
+    client = OpenAI_Client(api_key="test_api_key", model="gpt-4.1-mini")
+    assert client._build_agent({}).name == AgentName.DEFAULT == "bertrend_llm"
+    client.close()
+
+
+def _record_agents(client: OpenAI_Client) -> list:
+    """Record the agents built by ``client``."""
+    agents = []
+    build_agent = client._build_agent
+
+    def record(*args, **kwargs):
+        agents.append(build_agent(*args, **kwargs))
+        return agents[-1]
+
+    client._build_agent = record
+    return agents
+
+
+def test_generate_agent_name(mock_api_key):
+    """generate() runs an agent with the given name, not sent to the API."""
+    fake_api = _FakeAPI()
+    client = _client(fake_api, model="gpt-4.1-mini")
+
+    agents = _record_agents(client)
+
+    result = client.generate(
+        "What is the weather today?", agent_name=AgentName.ARTICLE_SUMMARY
+    )
+
+    assert result == "This is a mock response"
+    assert [agent.name for agent in agents] == ["article_summary"]
+    assert "agent_name" not in fake_api.last
+
+
+def test_parse_agent_name(mock_api_key):
+    """parse() runs an agent with the given name, also without response_format."""
+    for response_format, fake_api in (
+        (_TestResponseModel, _parsed_api()),
+        (None, _FakeAPI()),
+    ):
+        client = _client(fake_api, model="gpt-4.1-mini")
+        agents = _record_agents(client)
+        client.parse(
+            "What is the weather today?",
+            response_format=response_format,
+            agent_name=AgentName.SIGNAL_ANALYSIS,
+        )
+        assert [agent.name for agent in agents] == ["signal_analysis"]
+        assert "agent_name" not in fake_api.last
+
+
+def test_run_config_workflow_named_after_agent(mock_api_key):
+    """Each run's trace workflow is named after its agent; tracing stays off."""
+    from bertrend.llm_utils.openai_client import _run_config
+
+    client = OpenAI_Client(api_key="test_api_key", model="gpt-4.1-mini")
+    agent = client._build_agent({}, agent_name=AgentName.TOPIC_SUMMARY)
+    client.close()
+
+    run_config = _run_config(agent)
+
+    assert run_config.workflow_name == "topic_summary"
+    assert run_config.tracing_disabled is True
 
 
 def test_concurrent_calls_from_threads(mock_api_key):

@@ -12,8 +12,9 @@ from pandas import Timestamp
 
 from bertrend import LLM_CONFIG
 from bertrend.llm_utils.openai_client import (
-    OpenAI_Client,
     REASONING_TASK_SIGNAL_ANALYSIS,
+    AgentName,
+    OpenAI_Client,
     resolve_reasoning_effort,
 )
 from bertrend.trend_analysis.data_structure import SignalAnalysis, TopicSummaryList
@@ -419,6 +420,7 @@ def analyze_signal(
                 temperature=LLM_CONFIG["temperature"],
                 response_format=TopicSummaryList,
                 reasoning_effort=signal_reasoning_effort,
+                agent_name=AgentName.TOPIC_SUMMARY,
             )
 
             if not summaries:
@@ -439,6 +441,7 @@ def analyze_signal(
                 temperature=LLM_CONFIG["temperature"],
                 response_format=SignalAnalysis,
                 reasoning_effort=signal_reasoning_effort,
+                agent_name=AgentName.SIGNAL_ANALYSIS,
             )
 
             return summaries, weak_signal_analysis

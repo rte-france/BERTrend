@@ -51,6 +51,7 @@ def test_extract_topics_labels_each_topic():
     )
     assert kwargs["system_prompt"] == SYSTEM_PROMPT
     assert kwargs["model"] == "gpt-4.1-mini"
+    assert kwargs["agent_name"] == "topic_representation"
 
 
 def test_model_defaults_to_client_model():

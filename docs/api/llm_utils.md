@@ -51,6 +51,25 @@ Keyword arguments: `model` overrides the client's model; `temperature`, `top_p`,
 (per model call, in seconds) become the agent's `ModelSettings`; any other argument is
 passed as is to the OpenAI API.
 
+#### Agent names
+
+Each call runs an agent named after the BERTrend task it performs: pass `agent_name`
+to `generate()`, `generate_from_history()` or `parse()` (default `bertrend_llm`). The
+name appears in the client's log messages and is also the trace `workflow_name` of the
+run (tracing itself is disabled). Names are defined in the `AgentName` enum:
+
+| `AgentName`                | Name                       | Task                                                          | Used in                                           |
+|----------------------------|----------------------------|---------------------------------------------------------------|---------------------------------------------------|
+| `TOPIC_DESCRIPTION`        | `topic_description`        | Title and description of a topic                              | `topic_analysis/topic_description.py`, Curebot    |
+| `TOPIC_REPRESENTATION`     | `topic_representation`     | Topic label of the BERTopic representation model              | `llm_utils/bertopic_representation.py`            |
+| `TOPIC_SUMMARY`            | `topic_summary`            | Summary of a topic's evolution (signal analysis, step 1)      | `trend_analysis/weak_signals.py`                  |
+| `SIGNAL_ANALYSIS`          | `signal_analysis`          | In-depth analysis of a signal (signal analysis, step 2)       | `trend_analysis/weak_signals.py`                  |
+| `NEWSLETTER_TOPIC_SUMMARY` | `newsletter_topic_summary` | Summary of the articles of a newsletter topic                 | `llm_utils/newsletter_features.py`, Curebot       |
+| `NEWSLETTER_TOPIC_TITLE`   | `newsletter_topic_title`   | Title of a newsletter topic                                   | `llm_utils/newsletter_features.py`                |
+| `ARTICLE_SUMMARY`          | `article_summary`          | Summary of a single article                                   | `services/summary/` (GPT, extractive summarizers) |
+| `FEED_QUERY`               | `feed_query`               | Google News query generated from a monitoring brief           | `prospective_demo/feed_query_generator.py`        |
+| `LOCATION_EXTRACTION`      | `location_extraction`      | Locations mentioned in an article                             | `exploration/geoviz/backend.py`                   |
+
 On failure, `generate()` and `generate_from_history()` return a message starting with
 `OpenAI API fatal error:` (`GENERATION_ERROR_PREFIX`), while `parse()` raises.
 

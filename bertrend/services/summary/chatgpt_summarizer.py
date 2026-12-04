@@ -5,7 +5,7 @@
 from loguru import logger
 
 from bertrend import LLM_CONFIG
-from bertrend.llm_utils.openai_client import OpenAI_Client
+from bertrend.llm_utils.openai_client import AgentName, OpenAI_Client
 from bertrend.services.summarizer import DEFAULT_MAX_SENTENCES, Summarizer
 from bertrend.services.summary.prompts import (
     SYSTEM_SUMMARY_SENTENCES,
@@ -45,6 +45,7 @@ class GPTSummarizer(Summarizer):
                 num_sentences=max_sentences
             ),
             user_prompt=article_text,
+            agent_name=AgentName.ARTICLE_SUMMARY,
         )
         return answer
 

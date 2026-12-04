@@ -6,7 +6,7 @@ from geopy.geocoders import Nominatim
 from goose3 import Goose
 from pydantic import BaseModel, Field
 
-from bertrend.llm_utils.openai_client import OpenAI_Client
+from bertrend.llm_utils.openai_client import AgentName, OpenAI_Client
 
 
 # --- Data Models ---
@@ -165,6 +165,7 @@ def extract_geo_data(inputs: List[str], input_type: str) -> pd.DataFrame:
                 system_prompt=system_prompt,
                 user_prompt=text_content,
                 response_format=ArticleLocations,
+                agent_name=AgentName.LOCATION_EXTRACTION,
             )
 
             # 3. Flatten results

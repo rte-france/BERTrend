@@ -13,7 +13,7 @@ from sentence_transformers import SentenceTransformer, util
 from sentence_transformers.models import Pooling, Transformer
 from torch import Tensor
 
-from bertrend.llm_utils.openai_client import OpenAI_Client
+from bertrend.llm_utils.openai_client import AgentName, OpenAI_Client
 from bertrend.services.summarizer import (
     DEFAULT_MAX_SENTENCES,
     DEFAULT_SUMMARIZATION_RATIO,
@@ -385,5 +385,6 @@ class EnhancedExtractiveSummarizer(ExtractiveSummarizer):
             ).format(num_sentences=max_sentences),
             user_prompt=base_summary,
             model=model_name if model_name else self.api.model,
+            agent_name=AgentName.ARTICLE_SUMMARY,
         )
         return improved_summary

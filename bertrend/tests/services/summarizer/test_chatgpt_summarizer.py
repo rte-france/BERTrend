@@ -7,6 +7,7 @@ from unittest.mock import MagicMock, patch
 
 import pytest
 
+from bertrend.llm_utils.openai_client import AgentName
 from bertrend.services.summarizer import DEFAULT_MAX_SENTENCES
 from bertrend.services.summary.chatgpt_summarizer import (
     GPTSummarizer,
@@ -66,6 +67,7 @@ def test_generate_summary_french(gpt_summarizer, mock_openai_client):
             num_sentences=DEFAULT_MAX_SENTENCES
         ),
         user_prompt=article_text,
+        agent_name=AgentName.ARTICLE_SUMMARY,
     )
 
     # Check the result
@@ -84,6 +86,7 @@ def test_generate_summary_english(gpt_summarizer, mock_openai_client):
             num_sentences=DEFAULT_MAX_SENTENCES
         ),
         user_prompt=article_text,
+        agent_name=AgentName.ARTICLE_SUMMARY,
     )
 
     # Check the result
@@ -106,6 +109,7 @@ def test_generate_summary_custom_params(gpt_summarizer, mock_openai_client):
     mock_openai_client.generate.assert_called_once_with(
         system_prompt=EN_SYSTEM_SUMMARY_SENTENCES.format(num_sentences=5),
         user_prompt=article_text,
+        agent_name=AgentName.ARTICLE_SUMMARY,
     )
 
     # Check the result

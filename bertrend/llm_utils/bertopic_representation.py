@@ -12,7 +12,11 @@ from bertopic.representation._utils import truncate_document
 from scipy.sparse import csr_matrix
 from tqdm import tqdm
 
-from bertrend.llm_utils.openai_client import GENERATION_ERROR_PREFIX, OpenAI_Client
+from bertrend.llm_utils.openai_client import (
+    GENERATION_ERROR_PREFIX,
+    AgentName,
+    OpenAI_Client,
+)
 
 SYSTEM_PROMPT = "You are a helpful assistant."
 NO_LABEL = "No label returned"
@@ -62,6 +66,7 @@ class AgentsRepresentation(OpenAI):
                 prompt,
                 system_prompt=SYSTEM_PROMPT,
                 model=self.model,
+                agent_name=AgentName.TOPIC_REPRESENTATION,
                 **self.generator_kwargs,
             )
             # Like BERTopic's OpenAI representation, an API failure aborts the update.

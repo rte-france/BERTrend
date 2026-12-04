@@ -15,6 +15,10 @@
     of an `openai.Stream`.
   - `BERTopicModel` labels topics with the new `AgentsRepresentation` (same prompts as
     BERTopic's `OpenAI` representation, which needs a synchronous OpenAI client).
+- Each BERTrend LLM task runs an agent with its own name (`AgentName` enum, e.g.
+  `topic_summary` and `signal_analysis` for the two steps of the signal analysis), set
+  with the new `agent_name` argument of `generate()` / `parse()`. The name is shown in
+  the client's logs and used as the trace workflow name, ready for tracing.
 - `fastapi` is upgraded to 0.165 (`openai-agents` requires `starlette` 1.x).
 
 ### Fixes

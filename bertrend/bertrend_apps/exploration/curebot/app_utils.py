@@ -17,7 +17,7 @@ from streamlit.runtime.uploaded_file_manager import UploadedFile
 
 from bertrend import LLM_CONFIG
 from bertrend.BERTopicModel import BERTopicModel
-from bertrend.llm_utils.openai_client import OpenAI_Client
+from bertrend.llm_utils.openai_client import AgentName, OpenAI_Client
 from bertrend.services.embedding_service import EmbeddingService
 from bertrend.bertrend_apps.exploration.curebot.prompts import (
     TOPIC_DESCRIPTION_SYSTEM_PROMPT,
@@ -174,6 +174,7 @@ def get_improved_topic_description(
                 user_prompt=user_prompt,
                 system_prompt=TOPIC_DESCRIPTION_SYSTEM_PROMPT,
                 response_format=TopicDescription,
+                agent_name=AgentName.TOPIC_DESCRIPTION,
             )
             improved_descriptions.append(response.title)
 
@@ -260,6 +261,7 @@ def create_newsletter(
                 user_prompt=user_prompt,
                 system_prompt=TOPIC_SUMMARY_SYSTEM_PROMPT,
                 response_format=TopicSummary,
+                agent_name=AgentName.NEWSLETTER_TOPIC_SUMMARY,
             )
             topic_dict["summary"] = response.summary
             topic_dict["articles"] = []
