@@ -193,14 +193,17 @@ class ArticleScore(BaseModel):
     @computed_field
     @property
     def final_score(self) -> float:
-        """Calculate weighted final score"""
+        """Calculate weighted final score, normalized by the total weight"""
         score_dict = self.scores.to_dict()
         weight_dict = self.weights.to_dict()
 
+        total_weight = sum(weight_dict.values())
+        if total_weight == 0:
+            return 0.0
         weighted_sum = sum(
             score_dict[name] * weight_dict[name] for name in score_dict.keys()
         )
-        return round(weighted_sum, 3) / len(score_dict)
+        return round(weighted_sum / total_weight, 3)
 
     @computed_field
     @property

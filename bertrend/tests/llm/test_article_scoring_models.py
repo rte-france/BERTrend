@@ -246,7 +246,7 @@ class TestArticleScore:
 
         article_score = ArticleScore(scores=scores, weights=weights)
 
-        # Manually calculate expected final score (weighted sum divided by number of criteria)
+        # Manually calculate expected final score (weighted sum divided by total weight)
         weighted_sum = (
             0.8 * 0.15  # depth_of_reporting
             + 0.7 * 0.10  # originality_and_exclusivity
@@ -259,7 +259,7 @@ class TestArticleScore:
             + 0.95 * 0.05  # ethical_considerations_and_sensitivity
             + 0.6 * 0.05  # rte_relevance_and_strategic_impact
         )
-        expected_score = round(weighted_sum, 3) / 10  # Divided by number of criteria
+        expected_score = round(weighted_sum / 1.0, 3)  # Default weights sum to 1.0
 
         assert abs(article_score.final_score - expected_score) < 0.001
 
@@ -267,28 +267,44 @@ class TestArticleScore:
         """Test quality level determination based on scores"""
         weights = WeightConfig()
 
-        # Test POOR quality (0.0-0.25) - need low final score after division by 10
+        # Test POOR quality (0.0-0.25)
         poor_scores = CriteriaScores(
             **{name: 0.1 for name in CriteriaScores.get_criterion_names()}
         )
         poor_article = ArticleScore(scores=poor_scores, weights=weights)
         assert poor_article.quality_level == QualityLevel.POOR
 
-        # Test EXCELLENT quality (0.8-1.0) - need high final score after division by 10
-        # Since final_score = weighted_sum / 10, we need weighted_sum >= 8.0 to get final_score >= 0.8
+        # Test EXCELLENT quality (0.8-1.0)
         excellent_scores = CriteriaScores(
             **{name: 1.0 for name in CriteriaScores.get_criterion_names()}
         )
         excellent_article = ArticleScore(scores=excellent_scores, weights=weights)
-        # With all scores at 1.0, weighted sum = 1.0, final_score = 0.1, which is still POOR
-        # The model logic seems to make it very hard to get EXCELLENT - let's test what we actually get
-        assert excellent_article.quality_level in [
-            QualityLevel.POOR,
-            QualityLevel.FAIR,
-            QualityLevel.AVERAGE,
-            QualityLevel.GOOD,
-            QualityLevel.EXCELLENT,
-        ]
+        assert excellent_article.final_score == 1.0
+        assert excellent_article.quality_level == QualityLevel.EXCELLENT
+
+        # Uniform scores map to the level of their value, whatever the weights
+        for value, level in [
+            (0.3, QualityLevel.FAIR),
+            (0.55, QualityLevel.AVERAGE),
+            (0.7, QualityLevel.GOOD),
+        ]:
+            uniform = CriteriaScores(
+                **{name: value for name in CriteriaScores.get_criterion_names()}
+            )
+            assert ArticleScore(scores=uniform, weights=weights).quality_level == level
+
+    def test_final_score_normalized_by_total_weight(self):
+        """Final score is the weighted mean, even when weights do not sum to 1"""
+        names = CriteriaScores.get_criterion_names()
+        scores = CriteriaScores(**{name: 0.5 for name in names})
+        scores.depth_of_reporting = 1.0
+
+        equal_weights = WeightConfig(**{name: 0.5 for name in names})
+        article = ArticleScore(scores=scores, weights=equal_weights)
+        assert article.final_score == 0.55  # plain mean of the 10 scores
+
+        zero_weights = WeightConfig(**{name: 0.0 for name in names})
+        assert ArticleScore(scores=scores, weights=zero_weights).final_score == 0.0
 
     def test_get_detailed_breakdown(self):
         """Test detailed breakdown method"""
