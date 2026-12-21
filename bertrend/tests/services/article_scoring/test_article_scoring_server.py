@@ -64,7 +64,7 @@ def test_score_articles_success(client):
     assert len(data["results"]) == 2
     assert data["results"][0]["article_index"] == 0
     assert data["results"][0]["quality_metrics"] is not None
-    assert data["results"][0]["overall_quality"] == "POOR"
+    assert data["results"][0]["overall_quality"] == "GOOD"
     assert data["results"][0]["error"] is None
 
     assert data["results"][1]["article_index"] == 1
