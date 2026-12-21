@@ -258,9 +258,8 @@ class TestArticleScore:
             scores=high_criteria, assessment_summary="Excellent quality"
         )
 
-        assert (
-            high_score.quality_level == QualityLevel.POOR
-        )  # Due to division by len(score_dict) in implementation
+        assert high_score.final_score == 0.845
+        assert high_score.quality_level == QualityLevel.EXCELLENT
 
     def test_get_detailed_breakdown(self):
         """Test getting detailed breakdown of scores."""
@@ -480,10 +479,8 @@ class TestIntegrationScenarios:
         )
 
         # Verify the complete workflow
-        assert article_score.final_score > 0.07  # Should be high quality
-        assert (
-            article_score.quality_level == QualityLevel.POOR
-        )  # Due to division by len(score_dict) in implementation
+        assert article_score.final_score == 0.792
+        assert article_score.quality_level == QualityLevel.GOOD
 
         # Test report generation
         report = article_score.to_report()
@@ -491,7 +488,7 @@ class TestIntegrationScenarios:
 
         # Test export functionality
         exported = article_score.export_to_dict()
-        assert exported["quality_level"] == "Poor"
+        assert exported["quality_level"] == "Good"
 
         # Test strengths and weaknesses analysis
         strengths = article_score.get_top_strengths(n=2)
@@ -543,7 +540,5 @@ class TestIntegrationScenarios:
             assessment_summary="Article excels in all quality criteria.",
         )
 
-        assert article_score.final_score == 0.1  # Due to division by len(score_dict)
-        assert (
-            article_score.quality_level == QualityLevel.POOR
-        )  # This might be a bug in the implementation
+        assert article_score.final_score == 1.0
+        assert article_score.quality_level == QualityLevel.EXCELLENT
