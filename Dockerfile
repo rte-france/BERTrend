@@ -58,9 +58,15 @@ RUN uv export --project /src --frozen --no-dev --no-emit-project --no-hashes \
     uv pip install --no-cache-dir --system -r /tmp/requirements.txt && \
     rm /tmp/requirements.txt
 
+# numba caches compiled functions next to the sources by default, which the
+# arbitrary runtime HOST_UID cannot write to: importing umap then fails with
+# "cannot cache function ...: no locator available". Point it at a writable dir.
+# NB. do not `chmod -R` site-packages instead: that rewrites every file into a new
+# layer and doubles the image size (~9 GB).
+ENV NUMBA_CACHE_DIR=/tmp/numba_cache
+
 COPY bertrend /src/bertrend
-RUN uv pip install --no-cache-dir --system --no-deps /src && \
-    chmod -R a+w /usr/local/lib/python3.13/site-packages/ # Workaround for packages (such as numba which use caching in __pycache__ (requires writing rights)
+RUN uv pip install --no-cache-dir --system --no-deps /src
 
 # Pre-download the NLTK corpora the code needs: `stopwords` (bertrend.utils, on
 # every service start) and `punkt`/`punkt_tab` (the extractive summarizer).
