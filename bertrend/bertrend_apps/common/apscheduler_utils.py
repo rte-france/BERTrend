@@ -98,6 +98,12 @@ def _job_id_from_string(s: str) -> str:
     return f"job_{h}"
 
 
+def _exact_pattern(value: str) -> str:
+    """Regex matching exactly `value`: the scheduler service searches patterns
+    anywhere in the job's values, so `energie` alone also finds `energie_france`."""
+    return rf"\A{re.escape(value)}\Z"
+
+
 def _list_jobs() -> list[dict]:
     """Return list of jobs using the HTTP API."""
     try:
@@ -301,14 +307,13 @@ class APSchedulerUtils(SchedulerUtils):
 
     def remove_scrapping_for_user(self, feed_id: str, user: str | None = None):
         """Removes from the scheduler service the job matching the provided feed_id"""
-        # NB. user and model_id are escaped in case they contain special characters that can be interpreted in the regex search
         try:
             job_ids = self.find_jobs(
                 patterns={
                     "url": ".*/scrape-feed.*",
                     "json_data": {
-                        "user": re.escape(user),
-                        "model_id": re.escape(feed_id),
+                        "user": _exact_pattern(user),
+                        "model_id": _exact_pattern(feed_id),
                     },
                 }
             )
@@ -320,14 +325,13 @@ class APSchedulerUtils(SchedulerUtils):
 
     def remove_scheduled_training_for_user(self, model_id: str, user: str):
         """Removes from the crontab the training job matching the provided model_id"""
-        # NB. user and model_id are escaped in case they contain special characters that can be interpreted in the regex search
         try:
             job_ids = self.find_jobs(
                 patterns={
                     "url": ".*/train-new-model.*",
                     "json_data": {
-                        "user": re.escape(user),
-                        "model_id": re.escape(model_id),
+                        "user": _exact_pattern(user),
+                        "model_id": _exact_pattern(model_id),
                     },
                 }
             )
@@ -341,14 +345,13 @@ class APSchedulerUtils(SchedulerUtils):
         self, model_id: str, user: str
     ) -> bool:
         """Removes from the crontab the report generation job matching the provided model_id"""
-        # NB. user and model_id are escaped in case they contain special characters that can be interpreted in the regex search
         try:
             job_ids = self.find_jobs(
                 patterns={
                     "url": ".*/generate-report.*",
                     "json_data": {
-                        "user": re.escape(user),
-                        "model_id": re.escape(model_id),
+                        "user": _exact_pattern(user),
+                        "model_id": _exact_pattern(model_id),
                     },
                 }
             )
@@ -362,14 +365,13 @@ class APSchedulerUtils(SchedulerUtils):
         self, feed_id: str, user: str | None = None
     ) -> bool:
         """Checks if a given scrapping feed is active (registered with the service)."""
-        # NB. user and model_id are escaped in case they contain special characters that can be interpreted in the regex search
         try:
             job_ids = self.find_jobs(
                 patterns={
                     "url": ".*/scrape-feed.*",
                     "json_data": {
-                        "user": re.escape(user),
-                        "model_id": re.escape(feed_id),
+                        "user": _exact_pattern(user),
+                        "model_id": _exact_pattern(feed_id),
                     },
                 }
             )
@@ -382,14 +384,13 @@ class APSchedulerUtils(SchedulerUtils):
 
     def check_if_learning_active_for_user(self, model_id: str, user: str) -> bool:
         """Checks if a given scrapping feed is active (registered in the crontab"""
-        # NB. user and model_id are escaped in case they contain special characters that can be interpreted in the regex search
         try:
             job_ids = self.find_jobs(
                 patterns={
                     "url": ".*/train-new-model.*",
                     "json_data": {
-                        "user": re.escape(user),
-                        "model_id": re.escape(model_id),
+                        "user": _exact_pattern(user),
+                        "model_id": _exact_pattern(model_id),
                     },
                 }
             )
@@ -404,14 +405,13 @@ class APSchedulerUtils(SchedulerUtils):
         self, model_id: str, user: str
     ) -> bool:
         """Checks if automated report generation is active (registered in the crontab)"""
-        # NB. user and model_id are escaped in case they contain special characters that can be interpreted in the regex search
         try:
             job_ids = self.find_jobs(
                 patterns={
                     "url": ".*/generate-report.*",
                     "json_data": {
-                        "user": re.escape(user),
-                        "model_id": re.escape(model_id),
+                        "user": _exact_pattern(user),
+                        "model_id": _exact_pattern(model_id),
                     },
                 }
             )
@@ -426,14 +426,13 @@ class APSchedulerUtils(SchedulerUtils):
         self, feed_id: str, user: str | None = None
     ) -> datetime | None:
         """Return the next scrapping date for the given feed_id and user"""
-        # NB. user and model_id are escaped in case they contain special characters that can be interpreted in the regex search
         try:
             jobs = self.find_jobs_description(
                 patterns={
                     "url": ".*/scrape-feed.*",
                     "json_data": {
-                        "user": re.escape(user),
-                        "model_id": re.escape(feed_id),
+                        "user": _exact_pattern(user),
+                        "model_id": _exact_pattern(feed_id),
                     },
                 }
             )
@@ -450,14 +449,13 @@ class APSchedulerUtils(SchedulerUtils):
         self, model_id: str, user: str | None = None
     ) -> datetime | None:
         """Return the next scrapping date for the given feed_id and user"""
-        # NB. user and model_id are escaped in case they contain special characters that can be interpreted in the regex search
         try:
             jobs = self.find_jobs_description(
                 patterns={
                     "url": ".*/train-new-model.*",
                     "json_data": {
-                        "user": re.escape(user),
-                        "model_id": re.escape(model_id),
+                        "user": _exact_pattern(user),
+                        "model_id": _exact_pattern(model_id),
                     },
                 }
             )

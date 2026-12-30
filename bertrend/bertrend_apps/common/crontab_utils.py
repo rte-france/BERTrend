@@ -17,6 +17,30 @@ from bertrend.bertrend_apps.common.scheduler_utils import SchedulerUtils
 # Note: .env is already loaded in bertrend/__init__.py
 
 
+def _escape(value: str) -> str:
+    """Escape the regex special characters of `value`.
+
+    Unlike re.escape, only escapes characters that are special for both Python and
+    `grep -E`, which warns about needless backslashes.
+    """
+    return re.sub(r"([][\\.^$*+?(){}|])", r"\\\1", value)
+
+
+def _scrapping_pattern(feed_id: str, user: str | None = None) -> str:
+    """Regex matching the crontab entry scraping exactly this feed."""
+    user_dir = f"/users/{_escape(user)}" if user else ""
+    return rf"scrape-feed.*{user_dir}/{_escape(feed_id)}_feed\.toml"
+
+
+def _user_model_pattern(command: str, user: str, model_id: str) -> str:
+    """Regex matching the crontab entry running `command` for exactly this user and model.
+
+    The model id is the last argument of the command: including the redirection that
+    follows it prevents `energie` from also matching `energie_france`.
+    """
+    return rf"{command} {_escape(user)} {_escape(model_id)} >"
+
+
 class CrontabSchedulerUtils(SchedulerUtils):
     def add_job_to_crontab(
         self,
@@ -130,18 +154,13 @@ class CrontabSchedulerUtils(SchedulerUtils):
 
     def remove_scrapping_for_user(self, feed_id: str, user: str | None = None):
         """Removes from the scheduler service the job matching the provided feed_id"""
-        if user:
-            return self._remove_from_crontab(
-                rf"scrape-feed.*/users/{user}/{feed_id}_feed.toml"
-            )
-        else:
-            return self._remove_from_crontab(rf"scrape-feed.*/{feed_id}_feed.toml")
+        return self._remove_from_crontab(_scrapping_pattern(feed_id, user))
 
     def remove_scheduled_training_for_user(self, model_id: str, user: str):
         """Removes from the crontab the training job matching the provided model_id"""
         if user:
             return self._remove_from_crontab(
-                rf"process_new_data train-new-model {user} {model_id}"
+                _user_model_pattern("process_new_data train-new-model", user, model_id)
             )
         return False
 
@@ -151,7 +170,7 @@ class CrontabSchedulerUtils(SchedulerUtils):
         """Removes from the crontab the report generation job matching the provided model_id"""
         if user:
             return self._remove_from_crontab(
-                rf"automated_report_generation {user} {model_id}"
+                _user_model_pattern("automated_report_generation", user, model_id)
             )
         return False
 
@@ -159,18 +178,13 @@ class CrontabSchedulerUtils(SchedulerUtils):
         self, feed_id: str, user: str | None = None
     ) -> bool:
         """Checks if a given scrapping feed is active (registered with the service)."""
-        if user:
-            return self._check_cron_job(
-                rf"scrape-feed.*/users/{user}/{feed_id}_feed.toml"
-            )
-        else:
-            return self._check_cron_job(rf"scrape-feed.*/{feed_id}_feed.toml")
+        return self._check_cron_job(_scrapping_pattern(feed_id, user))
 
     def check_if_learning_active_for_user(self, model_id: str, user: str) -> bool:
         """Checks if a given scrapping feed is active (registered in the crontab"""
         if user:
             return self._check_cron_job(
-                rf"process_new_data train-new-model.*{user}.*{model_id}"
+                _user_model_pattern("process_new_data train-new-model", user, model_id)
             )
         else:
             return False
@@ -181,7 +195,7 @@ class CrontabSchedulerUtils(SchedulerUtils):
         """Checks if automated report generation is active (registered in the crontab)"""
         if user:
             return self._check_cron_job(
-                rf"automated_report_generation.*{user}.*{model_id}"
+                _user_model_pattern("automated_report_generation", user, model_id)
             )
         else:
             return False

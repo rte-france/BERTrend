@@ -3,11 +3,15 @@
 #  SPDX-License-Identifier: MPL-2.0
 #  This file is part of BERTrend.
 
+from datetime import UTC, datetime
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
 import pytest
 import requests
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
 
 from bertrend.bertrend_apps.common.apscheduler_utils import (
     APSchedulerUtils,
@@ -15,6 +19,7 @@ from bertrend.bertrend_apps.common.apscheduler_utils import (
     _list_jobs,
     _request,
 )
+from bertrend.services.scheduling.routers import scheduling
 
 
 class TestHelperFunctions:
@@ -746,3 +751,105 @@ class TestAPSchedulerUtils:
         result = scheduler.get_next_learning("test_model", user="testuser")
 
         assert result.isoformat() == "2025-02-02T11:30:00"
+
+
+# (user, model_id) pairs whose names contain, or are contained in, one another
+SIMILAR_JOBS = [
+    ("anne", "energie"),
+    ("anne", "energie_france"),
+    ("anne", "bio_energie"),
+    ("anne-marie", "energie"),
+    ("marie-anne", "energie"),
+    ("jean.d", "energie"),
+    ("jean-d", "energie"),
+]
+
+
+class TestExactNameMatching:
+    """Jobs are looked up by exact user and model names, through the real service."""
+
+    @pytest.fixture
+    def jobs(self, monkeypatch):
+        """Jobs of the scheduler service, for each command and each similar name."""
+        jobs = {}
+        for command in ("scrape-feed", "train-new-model", "generate-report"):
+            for i, (user, model_id) in enumerate(SIMILAR_JOBS):
+                job_id = f"{command}|{user}|{model_id}"
+                jobs[job_id] = SimpleNamespace(
+                    id=job_id,
+                    name=job_id,
+                    next_run_time=datetime(2025, 1, i + 1, tzinfo=UTC),
+                    trigger="cron",
+                    args=[],
+                    kwargs={
+                        "url": f"http://localhost:8881/{command}",
+                        "json_data": {"user": user, "model_id": model_id},
+                    },
+                    func_ref="http_request",
+                    executor="default",
+                    max_instances=3,
+                )
+        monkeypatch.setattr(
+            scheduling,
+            "scheduler",
+            SimpleNamespace(
+                get_jobs=lambda: list(jobs.values()),
+                get_job=jobs.get,
+                remove_job=jobs.pop,
+            ),
+        )
+        app = FastAPI()
+        app.include_router(scheduling.router)
+        client = TestClient(app)
+        monkeypatch.setattr(
+            "bertrend.bertrend_apps.common.apscheduler_utils._request",
+            lambda method, path, *, json=None: client.request(method, path, json=json),
+        )
+        return jobs
+
+    @pytest.mark.parametrize("user, model_id", SIMILAR_JOBS)
+    @pytest.mark.parametrize(
+        "command, method",
+        [
+            ("scrape-feed", "remove_scrapping_for_user"),
+            ("train-new-model", "remove_scheduled_training_for_user"),
+            ("generate-report", "remove_scheduled_report_generation_for_user"),
+        ],
+    )
+    def test_remove_only_removes_exact_job(self, jobs, command, method, user, model_id):
+        before = set(jobs)
+
+        assert getattr(APSchedulerUtils(), method)(model_id, user)
+
+        assert before - set(jobs) == {f"{command}|{user}|{model_id}"}
+
+    @pytest.mark.parametrize(
+        "command, method",
+        [
+            ("scrape-feed", "check_if_scrapping_active_for_user"),
+            ("train-new-model", "check_if_learning_active_for_user"),
+            ("generate-report", "check_if_report_generation_active_for_user"),
+        ],
+    )
+    def test_check_ignores_similar_names(self, jobs, command, method):
+        check = getattr(APSchedulerUtils(), method)
+        assert check("energie", "anne") is True
+
+        del jobs[f"{command}|anne|energie"]
+
+        assert check("energie", "anne") is False
+
+    @pytest.mark.parametrize(
+        "command, method",
+        [
+            ("scrape-feed", "get_next_scrapping"),
+            ("train-new-model", "get_next_learning"),
+        ],
+    )
+    def test_next_run_ignores_similar_names(self, jobs, command, method):
+        next_run = getattr(APSchedulerUtils(), method)
+        assert next_run("energie", "anne") == datetime(2025, 1, 1, tzinfo=UTC)
+
+        del jobs[f"{command}|anne|energie"]
+
+        assert next_run("energie", "anne") is None
