@@ -34,6 +34,9 @@
   rewrites them in the job store.
 - The scheduler service's `PUT /jobs/{job_id}` answered every successful update with an
   error (its response lacked required fields); it can now also rename a job.
+- The merge history of a topic no longer includes the sources and URLs of later periods,
+  which made the source diversity of past periods too high. Models saved by older
+  versions keep the wrong values for their past periods until they are regenerated.
 
 ## v0.4.15 - 2026-09-09
 

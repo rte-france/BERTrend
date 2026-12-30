@@ -1211,10 +1211,14 @@ def _merge_models(
             (timestamp, new_documents)
         ]
 
-        merged_df.at[index, "Sources"] += [
+        # Build new lists rather than extending them in place: the merge history rows of
+        # past periods hold references to the previous ones.
+        merged_df.at[index, "Sources"] = similar_row["Sources"] + [
             source for sources in group["Sources"] for source in sources
         ]
-        merged_df.at[index, "URLs"] += [url for urls in group["URLs"] for url in urls]
+        merged_df.at[index, "URLs"] = similar_row["URLs"] + [
+            url for urls in group["URLs"] for url in urls
+        ]
 
         merge_history.extend(
             {

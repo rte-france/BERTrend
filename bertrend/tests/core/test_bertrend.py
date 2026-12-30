@@ -14,7 +14,7 @@ from sentence_transformers import SentenceTransformer
 
 from bertrend import BERTREND_DEFAULT_CONFIG_PATH
 from bertrend.BERTopicModel import BERTopicModel
-from bertrend.BERTrend import BERTrend, _preprocess_model
+from bertrend.BERTrend import BERTrend, _merge_models, _preprocess_model
 
 
 @pytest.fixture
@@ -914,6 +914,82 @@ def test_merge_models():
         # Check new_topics
         assert len(new_topics) == 1  # Only one new topic was added
         assert new_topics["Topic"].iloc[0] == 2
+
+
+def _single_topic_df(period: int) -> pd.DataFrame:
+    """Topic dataframe of one period: one topic, with two paragraphs of one article."""
+    return pd.DataFrame(
+        {
+            "Topic": [0],
+            "Count": [2],
+            "Document_Count": [1],
+            "Representation": [[f"word{period}"]],
+            "Documents": [[f"doc{period}a", f"doc{period}b"]],
+            "Embedding": [np.array([1.0, 0.0])],
+            "DocEmbeddings": [[np.array([1.0, 0.0])] * 2],
+            "Sources": [[f"source{period}"] * 2],
+            "URLs": [[f"url{period}"] * 2],
+        }
+    )
+
+
+def _merge_single_topic_periods(
+    n_periods: int, start: pd.DataFrame | None = None
+) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """Merge the same topic over successive weekly periods (at least three are needed to
+    see data leaking from one merge to another)."""
+    merged_df = _single_topic_df(1) if start is None else start
+    timestamps = pd.date_range("2025-01-01", periods=n_periods, freq="7D")
+    histories = []
+    for period, timestamp in enumerate(timestamps[:-1], start=2):
+        merged_df, history, _ = _merge_models(
+            merged_df, _single_topic_df(period), 0.7, timestamp
+        )
+        histories.append(history)
+    return merged_df, pd.concat(histories, ignore_index=True)
+
+
+def test_merge_history_sources_and_urls_exclude_later_periods():
+    """A merge history row only holds the sources and URLs known at that time."""
+    merged_df, history = _merge_single_topic_periods(4)
+
+    assert [sorted(set(urls)) for urls in history["URLs1"]] == [
+        ["url1"],
+        ["url1", "url2"],
+        ["url1", "url2", "url3"],
+    ]
+    assert [sorted(set(sources)) for sources in history["Source1"]] == [
+        ["source1"],
+        ["source1", "source2"],
+        ["source1", "source2", "source3"],
+    ]
+    # The merged topic itself still accumulates everything
+    assert set(merged_df.at[0, "URLs"]) == {"url1", "url2", "url3", "url4"}
+    assert len(merged_df.at[0, "Sources"]) == 8
+
+
+def test_merge_models_does_not_modify_its_inputs():
+    """Merging leaves the lists of the previous topics untouched."""
+    df1 = _single_topic_df(1)
+    _merge_models(df1, _single_topic_df(2), 0.7, pd.Timestamp("2025-01-01"))
+
+    assert df1.at[0, "Sources"] == ["source1", "source1"]
+    assert df1.at[0, "URLs"] == ["url1", "url1"]
+
+
+def test_source_diversity_grows_with_new_sources():
+    """Source diversity of a period only counts the sources seen up to that period."""
+    _, history = _merge_single_topic_periods(4)
+    bertrend = BERTrend(topic_model=MagicMock())
+    bertrend.config["granularity"] = 7
+    bertrend.doc_groups = {
+        ts: [] for ts in pd.date_range("2025-01-01", periods=4, freq="7D")
+    }
+    bertrend.all_merge_histories_df = history
+
+    bertrend.calculate_signal_popularity()
+
+    assert bertrend.topic_sizes[0]["Source_Diversity"] == [1, 2, 3, 4]
 
 
 def test_filter_data():
