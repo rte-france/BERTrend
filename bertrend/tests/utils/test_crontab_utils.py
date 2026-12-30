@@ -7,6 +7,8 @@ import subprocess
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 from bertrend.bertrend_apps.common.crontab_utils import CrontabSchedulerUtils
 
 
@@ -109,7 +111,7 @@ class TestCrontabSchedulerUtils:
     def test_remove_from_crontab_success(self, mock_check_output, mock_check_job):
         """Test successfully removing a job from crontab."""
         mock_check_job.return_value = True
-        mock_check_output.return_value = 0
+        mock_check_output.return_value = b""  # `crontab -` prints nothing
 
         result = self.scheduler._remove_from_crontab(r"python test\.py")
 
@@ -477,3 +479,90 @@ class TestCrontabSchedulerUtils:
 
         assert result is False
         mock_check.assert_not_called()
+
+
+# (user, model_id) pairs whose names contain, or are contained in, one another
+SIMILAR_JOBS = [
+    ("anne", "energie"),
+    ("anne", "energie_france"),
+    ("anne", "bio_energie"),
+    ("anne-marie", "energie"),
+    ("marie-anne", "energie"),
+    ("jean.d", "energie"),
+    ("jean-d", "energie"),
+]
+
+
+class TestExactNameMatching:
+    """Crontab entries are looked up by exact user and model names."""
+
+    @pytest.fixture
+    def crontab(self, tmp_path, monkeypatch):
+        """File edited by a fake `crontab` command, holding jobs with similar names."""
+        crontab_file = tmp_path / "crontab.txt"
+        crontab_file.touch()
+        fake_crontab = tmp_path / "bin" / "crontab"
+        fake_crontab.parent.mkdir()
+        fake_crontab.write_text(
+            "#!/bin/sh\n"
+            f"if [ \"$1\" = -l ]; then cat '{crontab_file}'; else\n"
+            f"cat > '{crontab_file}.new' && mv '{crontab_file}.new' '{crontab_file}'\n"
+            "fi\n"
+        )
+        fake_crontab.chmod(0o755)
+        monkeypatch.setenv("PATH", str(fake_crontab.parent), prepend=":")
+        monkeypatch.setattr(
+            "bertrend.bertrend_apps.common.crontab_utils.BERTREND_LOG_PATH",
+            tmp_path / "logs",
+        )
+
+        scheduler = CrontabSchedulerUtils()
+        report_config = {"auto_send": True, "email_recipients": ["a@example.com"]}
+        for user, model_id in SIMILAR_JOBS:
+            feed_cfg = tmp_path / "users" / user / f"{model_id}_feed.toml"
+            feed_cfg.parent.mkdir(parents=True, exist_ok=True)
+            feed_cfg.write_text(
+                f'[data-feed]\nid = "feed_{model_id}"\nupdate_frequency = "0 1 * * *"\n'
+            )
+            scheduler.schedule_scrapping(feed_cfg, user)
+            scheduler.schedule_training_for_user("0 2 * * *", model_id, user)
+            scheduler.schedule_report_generation_for_user(
+                "0 3 * * *", model_id, user, report_config
+            )
+        assert len(crontab_file.read_text().splitlines()) == 3 * len(SIMILAR_JOBS)
+        return crontab_file
+
+    @pytest.mark.parametrize("user, model_id", SIMILAR_JOBS)
+    @pytest.mark.parametrize(
+        "log_prefix, remove, check",
+        [
+            (
+                "cron_feed_feed",
+                "remove_scrapping_for_user",
+                "check_if_scrapping_active_for_user",
+            ),
+            (
+                "learning",
+                "remove_scheduled_training_for_user",
+                "check_if_learning_active_for_user",
+            ),
+            (
+                "report",
+                "remove_scheduled_report_generation_for_user",
+                "check_if_report_generation_active_for_user",
+            ),
+        ],
+    )
+    def test_only_exact_job_is_matched(
+        self, crontab, log_prefix, remove, check, user, model_id
+    ):
+        scheduler = CrontabSchedulerUtils()
+        before = crontab.read_text().splitlines()
+        assert getattr(scheduler, check)(model_id, user) is True
+
+        assert getattr(scheduler, remove)(model_id, user) is True
+
+        removed = set(before) - set(crontab.read_text().splitlines())
+        assert len(removed) == 1
+        assert f"/{user}/{log_prefix}_{model_id}.log" in removed.pop()
+        assert getattr(scheduler, check)(model_id, user) is False
