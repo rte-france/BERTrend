@@ -111,7 +111,7 @@ class TestCrontabSchedulerUtils:
     def test_remove_from_crontab_success(self, mock_check_output, mock_check_job):
         """Test successfully removing a job from crontab."""
         mock_check_job.return_value = True
-        mock_check_output.return_value = 0
+        mock_check_output.return_value = b""  # `crontab -` prints nothing
 
         result = self.scheduler._remove_from_crontab(r"python test\.py")
 
@@ -560,7 +560,7 @@ class TestExactNameMatching:
         before = crontab.read_text().splitlines()
         assert getattr(scheduler, check)(model_id, user) is True
 
-        getattr(scheduler, remove)(model_id, user)
+        assert getattr(scheduler, remove)(model_id, user) is True
 
         removed = set(before) - set(crontab.read_text().splitlines())
         assert len(removed) == 1

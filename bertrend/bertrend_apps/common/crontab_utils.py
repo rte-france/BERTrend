@@ -84,11 +84,11 @@ class CrontabSchedulerUtils(SchedulerUtils):
             logger.warning("No job matching the provided pattern")
             return False
         try:
-            # Retrieve current crontab
-            output = subprocess.check_output(
+            # Rewrite the crontab without the matching jobs (raises if it fails)
+            subprocess.check_output(
                 f"crontab -l | grep -Ev '{pattern}' | crontab -", shell=True
             )
-            return output == 0
+            return True
         except subprocess.CalledProcessError:
             return False
 
