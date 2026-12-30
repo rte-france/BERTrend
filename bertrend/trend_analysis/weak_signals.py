@@ -338,6 +338,59 @@ def _apply_decay_to_inactive_topics(
             topic_last_popularity[topic] = decayed_popularity
 
 
+def _build_topic_evolution(
+    topic_merge_rows: pd.DataFrame,
+    selected_rows: pd.DataFrame,
+    granularity: pd.Timedelta,
+) -> str:
+    """Describe the evolution of a topic, each period being given once with its own documents.
+
+    In a merge row, Documents1 holds all the documents of the topic before the merge and
+    Documents2 the documents added by the merge. Documents1 is therefore only used for the
+    first period of the topic; every later period is described by its Documents2.
+
+    Args:
+        topic_merge_rows: All the merge rows of the topic, sorted by timestamp.
+        selected_rows: The rows to describe (non-empty subset of topic_merge_rows).
+        granularity: Duration of a period.
+    """
+
+    def format_period(timestamp, representation, documents) -> str:
+        docs = " ".join(f"- {doc}" for doc in documents if isinstance(doc, str))
+        return (
+            f"Timestamp: {timestamp.strftime('%Y-%m-%d')}\n"
+            f"Topic representation: {representation}\n"
+            f"{docs}\n"
+        )
+
+    # Start from the state of the topic before the first selected merge
+    earlier_rows = topic_merge_rows[
+        topic_merge_rows["Timestamp"] < selected_rows["Timestamp"].min()
+    ]
+    if earlier_rows.empty:
+        first_row = selected_rows.iloc[0]
+        periods = [
+            format_period(
+                first_row["Timestamp"],
+                first_row["Representation1"],
+                first_row["Documents1"],
+            )
+        ]
+        rows = selected_rows
+    else:
+        previous_rows = earlier_rows[
+            earlier_rows["Timestamp"] == earlier_rows["Timestamp"].max()
+        ]
+        periods = []
+        rows = pd.concat([previous_rows, selected_rows])
+
+    periods.extend(
+        format_period(row.Timestamp + granularity, row.Representation2, row.Documents2)
+        for row in rows.itertuples()
+    )
+    return "\n".join(periods)
+
+
 def analyze_signal(
     bertrend,
     topic_number: int,
@@ -376,16 +429,10 @@ def analyze_signal(
         ]
 
     if not topic_merge_rows_filtered.empty:
-        content_summary = "\n".join(
-            [
-                f"Timestamp: {row.Timestamp.strftime('%Y-%m-%d')}\n"
-                f"Topic representation: {row.Representation1}\n"
-                f"{' '.join(f'- {doc}' for doc in row.Documents1 if isinstance(doc, str))}\n"
-                f"Timestamp: {(row.Timestamp + pd.Timedelta(days=bertrend.config['granularity'])).strftime('%Y-%m-%d')}\n"
-                f"Topic representation: {row.Representation2}\n"
-                f"{' '.join(f'- {doc}' for doc in row.Documents2 if isinstance(doc, str))}\n"
-                for row in topic_merge_rows_filtered.itertuples()
-            ]
+        content_summary = _build_topic_evolution(
+            topic_merge_rows,
+            topic_merge_rows_filtered,
+            granularity=pd.Timedelta(days=bertrend.config["granularity"]),
         )
 
         language = bertrend.topic_model.config["global"]["language"]

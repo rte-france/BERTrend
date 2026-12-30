@@ -1138,6 +1138,32 @@ def _preprocess_model(
     return topic_df
 
 
+def _flatten_documents(
+    documents: list[str | tuple[pd.Timestamp, list[str]]],
+) -> list[str]:
+    """
+    Flatten the 'Documents' field of a merged topic into a plain list of documents.
+
+    Parameters
+    ----------
+    documents : list[str | tuple[pd.Timestamp, list[str]]]
+        Documents of the first period of the topic, followed by one
+        (timestamp, documents) tuple per merge.
+
+    Returns
+    -------
+    list[str]
+        All the documents, in chronological order.
+    """
+    flat_documents = []
+    for item in documents:
+        if isinstance(item, tuple):
+            flat_documents.extend(item[1])
+        else:
+            flat_documents.append(item)
+    return flat_documents
+
+
 def _merge_models(
     df1: pd.DataFrame, df2: pd.DataFrame, min_similarity: float, timestamp: pd.Timestamp
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
@@ -1205,16 +1231,23 @@ def _merge_models(
         merged_df.at[index, "Count"] += group["Count"].sum()
         merged_df.at[index, "Document_Count"] += group["Document_Count"].sum()
 
+        # 'Documents' also contains one (timestamp, documents) tuple per previous merge
+        previous_documents = _flatten_documents(similar_row["Documents"])
+
         # Update the 'Documents' field with only the new documents from the current timestamp
         new_documents = [doc for docs in group["Documents"] for doc in docs]
         merged_df.at[index, "Documents"] = similar_row["Documents"] + [
             (timestamp, new_documents)
         ]
 
-        merged_df.at[index, "Sources"] += [
+        # Build new lists rather than extending them in place: the merge history rows of
+        # past periods hold references to the previous ones.
+        merged_df.at[index, "Sources"] = similar_row["Sources"] + [
             source for sources in group["Sources"] for source in sources
         ]
-        merged_df.at[index, "URLs"] += [url for urls in group["URLs"] for url in urls]
+        merged_df.at[index, "URLs"] = similar_row["URLs"] + [
+            url for urls in group["URLs"] for url in urls
+        ]
 
         merge_history.extend(
             {
@@ -1226,11 +1259,11 @@ def _merge_models(
                 "Embedding1": similar_row["Embedding"],
                 "Embedding2": row["Embedding"],
                 "Similarity": max_similarities[row["Topic"]],
-                "Count1": len(similar_row["Documents"]),
+                "Count1": len(previous_documents),
                 "Count2": len(row["Documents"]),
                 "Document_Count1": similar_row["Document_Count"],
                 "Document_Count2": row["Document_Count"],
-                "Documents1": similar_row["Documents"],
+                "Documents1": previous_documents,
                 "Documents2": row["Documents"],
                 "Source1": similar_row["Sources"],
                 "Source2": row["Sources"],
