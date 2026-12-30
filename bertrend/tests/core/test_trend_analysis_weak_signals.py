@@ -3,6 +3,7 @@
 #  SPDX-License-Identifier: MPL-2.0
 #  This file is part of BERTrend.
 
+import re
 from unittest.mock import MagicMock, patch
 
 import numpy as np
@@ -595,3 +596,95 @@ def test_analyze_signal(mock_openai_client, mock_bertrend):
 
     assert summaries_empty is None
     assert analysis_empty is None
+
+
+def _topic_evolution_prompt(history: pd.DataFrame, current_date: str, periods) -> str:
+    """Run analyze_signal on a merge history and return the first prompt sent."""
+    bertrend = MagicMock()
+    bertrend.all_merge_histories_df = history
+    bertrend.get_periods.return_value = list(periods)
+    bertrend.config = {"granularity": 7}
+    bertrend.topic_model.config = {"global": {"language": "English"}}
+    client = MagicMock()
+
+    analyze_signal(bertrend, 0, pd.Timestamp(current_date), openai_client=client)
+
+    return client.parse.call_args_list[0].kwargs["user_prompt"]
+
+
+def _merge_history(n_periods: int, documents1=None) -> tuple[pd.DataFrame, list]:
+    """Merge history of a topic receiving one new document per weekly period."""
+    periods = list(pd.date_range("2025-01-01", periods=n_periods, freq="7D"))
+    history = pd.DataFrame(
+        [
+            {
+                "Timestamp": periods[i - 1],
+                "Topic1": 0,
+                "Topic2": 0,
+                "Representation1": ["word1"],
+                "Representation2": [f"word{i + 1}"],
+                "Documents1": (
+                    documents1(i)
+                    if documents1
+                    else [f"doc{p}" for p in range(1, i + 1)]
+                ),
+                "Documents2": [f"doc{i + 1}"],
+            }
+            for i in range(1, n_periods)
+        ]
+    )
+    return history, periods
+
+
+def _documents_by_date(prompt: str) -> list[tuple[str, list[str]]]:
+    """Extract (date, documents) for each period described in the prompt."""
+    blocks = re.findall(r"Timestamp: (\S+)\n.*\n(.*)\n", prompt)
+    return [(date, re.findall(r"doc\d+", docs)) for date, docs in blocks]
+
+
+def test_analyze_signal_gives_each_period_its_own_documents():
+    """Documents are given once, under the date of the period they come from."""
+    history, periods = _merge_history(4)
+
+    prompt = _topic_evolution_prompt(history, "2025-01-22", periods)
+
+    assert _documents_by_date(prompt) == [
+        ("2025-01-01", ["doc1"]),
+        ("2025-01-08", ["doc2"]),
+        ("2025-01-15", ["doc3"]),
+        ("2025-01-22", ["doc4"]),
+    ]
+
+
+def test_analyze_signal_window_starts_from_the_previous_period():
+    """With a long history, old documents are not presented as recent ones."""
+    history, periods = _merge_history(8)
+
+    prompt = _topic_evolution_prompt(history, "2025-02-19", periods)
+
+    assert _documents_by_date(prompt) == [
+        ("2025-01-29", ["doc5"]),
+        ("2025-02-05", ["doc6"]),
+        ("2025-02-12", ["doc7"]),
+        ("2025-02-19", ["doc8"]),
+    ]
+
+
+def test_analyze_signal_with_history_of_older_models():
+    """Models saved by older versions keep (timestamp, documents) tuples in Documents1."""
+
+    def legacy_documents1(i):
+        return ["doc1"] + [
+            (pd.Timestamp("2025-01-01"), [f"doc{p}"]) for p in range(2, i + 1)
+        ]
+
+    history, periods = _merge_history(4, documents1=legacy_documents1)
+
+    prompt = _topic_evolution_prompt(history, "2025-01-22", periods)
+
+    assert [docs for _, docs in _documents_by_date(prompt)] == [
+        ["doc1"],
+        ["doc2"],
+        ["doc3"],
+        ["doc4"],
+    ]

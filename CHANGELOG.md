@@ -37,6 +37,9 @@
 - The merge history of a topic no longer includes the sources and URLs of later periods,
   which made the source diversity of past periods too high. Models saved by older
   versions keep the wrong values for their past periods until they are regenerated.
+- The signal analysis no longer repeats the first documents of a topic under the date of
+  every later period: each period is given once to the LLM, with its own documents.
+  `Count1` in the merge history (Sankey diagram) now counts all the previous paragraphs.
 
 ## v0.4.15 - 2026-09-09
 

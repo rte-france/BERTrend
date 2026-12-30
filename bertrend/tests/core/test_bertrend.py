@@ -968,6 +968,24 @@ def test_merge_history_sources_and_urls_exclude_later_periods():
     assert len(merged_df.at[0, "Sources"]) == 8
 
 
+def test_merge_history_documents_include_every_previous_period():
+    """Documents1 and Count1 cover all the paragraphs of the topic before each merge."""
+    merged_df, history = _merge_single_topic_periods(4)
+
+    assert history["Documents1"].tolist() == [
+        ["doc1a", "doc1b"],
+        ["doc1a", "doc1b", "doc2a", "doc2b"],
+        ["doc1a", "doc1b", "doc2a", "doc2b", "doc3a", "doc3b"],
+    ]
+    assert history["Count1"].tolist() == [2, 4, 6]
+    # The format of the merged topic is unchanged: first documents, then dated tuples
+    assert merged_df.at[0, "Documents"][:3] == [
+        "doc1a",
+        "doc1b",
+        (pd.Timestamp("2025-01-01"), ["doc2a", "doc2b"]),
+    ]
+
+
 def test_merge_models_does_not_modify_its_inputs():
     """Merging leaves the lists of the previous topics untouched."""
     df1 = _single_topic_df(1)
